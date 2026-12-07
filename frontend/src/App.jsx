@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { onAuthStateChanged, sendPasswordResetEmail, signOut } from 'firebase/auth';
 import ReactMarkdown from 'react-markdown';
 import { auth, isFirebaseConfigured } from './firebase';
 import AuthPage from './components/AuthPage';
@@ -419,6 +419,7 @@ function UserMenu({
   onResumeSave,
   onRequestDelete,
   savingResume,
+  onChangePassword,
   onSignOut,
 }) {
   const [open, setOpen] = useState(false);
@@ -482,6 +483,24 @@ function UserMenu({
                 </span>
                 <span className="user-menu-chevron" aria-hidden="true">›</span>
               </button>
+
+              {user.email && (
+                <button
+                  type="button"
+                  className="user-menu-item"
+                  onClick={() => {
+                    setOpen(false);
+                    onChangePassword();
+                  }}
+                >
+                  <span className="user-menu-icon" aria-hidden="true">🔑</span>
+                  <span className="user-menu-item-text">
+                    <strong>Change password</strong>
+                    <small>Verify by email to reset</small>
+                  </span>
+                  <span className="user-menu-chevron" aria-hidden="true">›</span>
+                </button>
+              )}
 
               <button type="button" className="user-menu-item logout" onClick={onSignOut}>
                 <span className="user-menu-icon logout-icon" aria-hidden="true">⎋</span>
@@ -1210,6 +1229,40 @@ export default function App() {
     return () => channel.close();
   }, [clearResponsesNow]);
 
+  // The password is only changed through the link emailed to the account owner,
+  // so someone using an unlocked session cannot set a new one.
+  const handleChangePassword = () => {
+    const email = user?.email;
+    if (!email) return;
+    setConfirmDialog({
+      title: 'Change password',
+      message: `We will email a password reset link to ${email}. Open it from that inbox to set a new password.`,
+      confirmText: 'Send link',
+      cancelText: 'Cancel',
+      variant: 'info',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          await sendPasswordResetEmail(auth, email);
+          setAlertDialog({
+            title: 'Check your email',
+            message: `A reset link was sent to ${email}. If you do not see it, check Spam.`,
+          });
+        } catch (err) {
+          console.error('Password reset email error:', err);
+          setAlertDialog({
+            title: 'Could not send the link',
+            message:
+              err?.code === 'auth/too-many-requests'
+                ? 'Too many attempts. Please wait a few minutes and try again.'
+                : 'The reset email could not be sent. Check your connection and try again.',
+          });
+        }
+      },
+      onCancel: () => setConfirmDialog(null),
+    });
+  };
+
   const handleSignOut = async () => {
     stopListeningRef.current();
     await signOut(auth);
@@ -1386,6 +1439,7 @@ export default function App() {
             onResumeSave={handleResumeSave}
             onRequestDelete={handleRequestDeleteResume}
             savingResume={uploadingResume}
+            onChangePassword={handleChangePassword}
             onSignOut={handleSignOut}
           />
         </div>
